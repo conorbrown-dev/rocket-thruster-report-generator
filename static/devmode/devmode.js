@@ -468,11 +468,22 @@
     const mk = (edges, dir) => {
       if (!edges.length) return;
       const row = el('div', { class: 'dm-chiprow' }, [el('span', { class: 'dm-chiplabel', text: dir === 'out' ? 'Uses →' : '← Used by' })]);
-      edges.forEach(e => {
-        const other = S.byId[dir === 'out' ? e.to : e.from];
-        row.appendChild(el('button', { class: `dm-chip dm-l-${other.layer}`, title: `${e.kind}: ${other.title}`,
-          onclick: ev => { ev.stopPropagation(); select(other.id, { push: true, center: true }); } },
-          [el('span', { class: 'dm-chip-kind', text: e.kind }), other.title]));
+      // Same-named shapes from other pages (every page has a "Page frame and header")
+      // would repeat; keep one chip per name, preferring this page's shape.
+      const seen = new Set();
+      const ends = edges.map(e => ({ e, other: S.byId[dir === 'out' ? e.to : e.from] }))
+        .sort((a, b) => (b.other.page === PAGE) - (a.other.page === PAGE));
+      ends.forEach(({ e, other }) => {
+        const key = e.kind + '|' + other.title;
+        if (seen.has(key)) return;
+        seen.add(key);
+        // Outgoing reads "calls get_report()"; incoming reads "Total Reports card gets its data from this".
+        const parts = dir === 'out'
+          ? [el('span', { class: 'dm-chip-kind', text: e.kind }), other.title]
+          : [other.title, el('span', { class: 'dm-chip-kind dm-chip-kind-after', text: e.kind + ' this' })];
+        row.appendChild(el('button', { class: `dm-chip dm-l-${other.layer}`,
+          title: dir === 'out' ? `This ${e.kind} ${other.title}` : `${other.title} ${e.kind} this`,
+          onclick: ev => { ev.stopPropagation(); select(other.id, { push: true, center: true }); } }, parts));
       });
       box.appendChild(row);
     };

@@ -177,6 +177,7 @@ html.dm-open #dm-pane { display: flex; }
 }
 .dm-chip:hover { background: var(--surface-3, #232731); border-color: var(--lc); }
 .dm-chip-kind { font: 500 10.5px var(--font, system-ui); color: var(--text-muted, #6c7280); }
+.dm-chip-kind-after { margin-left: 2px; }
 
 /* ---- Edges ---- */
 .dm-edge path { fill: none; stroke-width: 1.6; stroke: #4a5160; transition: opacity .2s; }
