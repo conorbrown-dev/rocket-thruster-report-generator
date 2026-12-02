@@ -1,0 +1,20 @@
+{# Plain-language help text for the "?" tooltips. Usage in a template:
+     {% from '_tips.html' import tip %}  ...  {{ tip('thrust') }}
+   Written so a 12-year-old can follow it; keep units explained in everyday terms. #}
+{% set GLOSSARY = {
+  'thrust': 'Thrust (N): how hard the engine pushes the rocket. It is measured in newtons (N). One newton is about the weight of a small apple, so 490 N is about the weight of a 50 kg (110 lb) kid. Bigger means a stronger push.',
+  'pc': 'Chamber pressure (kPa): how hard the hot gas squeezes the inside of the engine, where the fuel burns. It is measured in kilopascals (kPa). The air around you is about 101 kPa, so 693 kPa is about 7 times that.',
+  'mdot': 'Mass flow (kg/s): how much fuel and oxidizer (the chemical that lets fuel burn) the engine uses every second, in kilograms per second (kg/s). 0.16 kg/s is about the weight of a small glass of water each second.',
+  'isp': 'Specific impulse, Isp (s): the engine\'s gas mileage. It tells you how many seconds one kilogram of fuel can push with a force equal to one kilogram\'s weight. Higher is better. The app finds it by dividing thrust by (mass flow x 9.80665, which is the pull of Earth\'s gravity).',
+  'jet': 'Jet power (kW): how much energy per second is carried by the stream of exhaust shooting out the back, in kilowatts (kW). 1 kW is 1,000 watts. A hair dryer uses about 1.5 kW, so 748 kW is like about 500 hair dryers running at once.',
+  'steady': 'Steady state: when an engine first lights, its numbers climb for a few seconds. Steady state is when they level off. Pick the time where the lines flatten so the slow start does not drag the average down.',
+  'ign': 'Ignition means lighting the engine. First ignition is its very first burn. Re-ignition is lighting it again later. We compare the two to see how much push the engine lost.',
+  'ref': 'A reference burn is an extra test burn you can add to compare against. It is optional.',
+  'result': 'Pick a color for how much weaker the engine got. Green: lost less than 5%. Yellow: lost 5 to 15%. Red: lost more than 15%.',
+  'facility': 'The NASA test site where the engine was fired. WSTF is White Sands Test Facility (New Mexico), SSC is Stennis Space Center (Mississippi), MSFC is Marshall Space Flight Center (Alabama).',
+  'thruster': 'The type of engine being tested. The numbers shown, like 490 N, are its published rated push. MMH and NTO are two liquid chemicals (a fuel and an oxidizer) that burn as soon as they touch.',
+  'telemetry': 'Telemetry is the list of numbers the test stand records while the engine burns. Upload a spreadsheet (.xlsx). Column D is thrust in N (newtons: the push), column E is chamber pressure in kPa (kilopascals: the squeeze inside the engine), and column F is mass flow in kg/s (kilograms per second: the fuel used each second).',
+} %}
+{% macro tip(key, pos='') -%}
+<span class="tip{{ ' tip-below' if pos == 'below' else '' }}" tabindex="0" role="note" data-tip="{{ GLOSSARY[key] }}" aria-label="{{ GLOSSARY[key] }}">?</span>
+{%- endmacro %}

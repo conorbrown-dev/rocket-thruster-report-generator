@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manage Admins - Thruster Performance Report Generator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<header>
+  <a href="{{ url_for('home') }}" class="header-brand">
+    <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+    <h1>Thruster Performance Report Generator</h1>
+  </a>
+  <a href="{{ url_for('home') }}" class="header-back">&#8592; All Reports</a>
+  {% if current_user %}
+  <div class="header-user">
+    <div class="header-user-avatar">
+      <img src="{{ url_for('user_photo') }}" alt="" class="header-user-photo" onerror="this.remove()">
+      <span class="header-user-initial">{{ current_user[0]|upper }}</span>
+    </div>
+    <span class="header-user-name">{{ current_user }}</span>
+  </div>
+  {% endif %}
+</header>
+
+<div class="container">
+  <div class="manage-card">
+    <h2>Admin Users</h2>
+    {% if error %}<div class="manage-error">{{ error }}</div>{% endif %}
+    <form method="post" action="{{ url_for('manage_add_admin') }}" class="manage-add">
+      <input type="email" name="email" placeholder="user@example.com" required>
+      <button type="submit">Add Admin</button>
+    </form>
+    <ul class="manage-list">
+      {% for email in admins %}
+      <li>
+        <span>{{ email }}{% if email == current_user|lower %} <span class="manage-tag">(you)</span>{% endif %}</span>
+        {% if email in builtin %}
+        <span class="manage-tag">Built-in</span>
+        {% elif email != current_user|lower %}
+        <form method="post" action="{{ url_for('manage_remove_admin') }}">
+          <input type="hidden" name="email" value="{{ email }}">
+          <button type="submit" class="manage-remove">Remove</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+
+</body>
+</html>

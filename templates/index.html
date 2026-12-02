@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thruster Performance Report Generator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+{% from '_tips.html' import tip, GLOSSARY %}
+
+<header>
+  <a href="{{ url_for('home') }}" class="header-brand">
+    <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+    <h1>Thruster Performance Report Generator</h1>
+  </a>
+  <a href="{{ url_for('home') }}" class="header-back">&#8592; All Reports</a>
+  {% if current_user %}
+  <div class="header-user">
+    <div class="header-user-avatar">
+      <img src="{{ url_for('user_photo') }}" alt="" class="header-user-photo" onerror="this.remove()">
+      <span class="header-user-initial">{{ current_user[0]|upper }}</span>
+    </div>
+    <span class="header-user-name">{{ current_user }}</span>
+    {% if is_admin %}<a href="{{ url_for('manage') }}" class="header-manage">Manage</a>{% endif %}
+  </div>
+  {% endif %}
+</header>
+
+<div class="container">
+  {% set r = report or {} %}
+  <form id="report-form" method="POST" action="{{ url_for('create') }}" enctype="multipart/form-data" novalidate
+        class="{{ 'view-only' if view_only else '' }}"
+        data-editing="{{ '1' if (r.status == 'draft' or view_only or admin_edit) else '' }}"
+        data-view-only="{{ '1' if view_only else '' }}"
+        data-report-id="{{ r.id or '' }}"
+        data-has-pre="{{ '1' if r.has_pre else '' }}"
+        data-has-post="{{ '1' if r.has_post else '' }}"
+        data-has-ref-a="{{ '1' if r.has_ref_a else '' }}"
+        data-has-ref-b="{{ '1' if r.has_ref_b else '' }}">
+    {% if r.id %}<input type="hidden" name="draft_id" value="{{ r.id }}">{% endif %}
+
+    {% if error %}
+    <div class="error-banner">{{ error }}</div>
+    {% endif %}
+
+    {% if r.status == 'draft' and r.report_number %}
+    <div class="draft-editing-banner">Editing reopened report {{ r.report_number }} — Finalize to regenerate the PDF. The report number and location do not change.</div>
+    {% elif r.status == 'draft' %}
+    <div class="draft-editing-banner">Editing a saved draft — Finalize to publish it and assign a report number.</div>
+    {% elif admin_edit %}
+    <div class="draft-editing-banner">Editing finalized report {{ r.report_number }} — saving regenerates the PDF and replaces the SharePoint copy. The report number does not change, even if you change the location.</div>
+    {% elif view_only %}
+    <div class="draft-editing-banner">Viewing finalized report {{ r.report_number }} — read only.</div>
+    {% endif %}
+
+    <div class="section-title">Test Details</div>
+    <div class="grid-2">
+      <div>
+        <label for="location">Test Facility <span class="required">*</span>{{ tip('facility') }}</label>
+        <select id="location" name="location" required{% if r.status == 'draft' and r.report_number %} disabled title="Location is locked on a reopened report"{% endif %}>
+          <option value="WSTF" {% if r.location == 'WSTF' %}selected{% endif %}>WSTF: White Sands Test Facility</option>
+          <option value="SSC"  {% if r.location == 'SSC' %}selected{% endif %}>SSC: Stennis Space Center</option>
+          <option value="MSFC" {% if r.location == 'MSFC' %}selected{% endif %}>MSFC: Marshall Space Flight Center</option>
+        </select>
+      </div>
+      <div>
+        <label for="test_conductor">Test Conductor <span class="required">*</span></label>
+        <input type="text" id="test_conductor" name="test_conductor" value="{{ r.test_conductor or '' }}" required>
+      </div>
+      <div>
+        <label for="customer">Program / Customer <span class="required">*</span></label>
+        <input type="text" id="customer" name="customer" value="{{ r.customer or '' }}" required>
+      </div>
+      <div>
+        <label for="test_request">Test Request # <span class="optional">(optional)</span></label>
+        <input type="text" id="test_request" name="test_request" value="{{ r.test_request or '' }}">
+      </div>
+    </div>
+
+    <div class="section-title">Test Article</div>
+    <div class="grid-2">
+      <div>
+        <label for="model_number">Test Article Model <span class="required">*</span></label>
+        <input type="text" id="model_number" name="model_number" value="{{ r.model_number or '' }}" required>
+      </div>
+      <div>
+        <label for="part_number">Part Number <span class="required">*</span></label>
+        <input type="text" id="part_number" name="part_number" value="{{ r.part_number or '' }}" required>
+      </div>
+      <div>
+        <label for="serial_number">Serial Number <span class="required">*</span></label>
+        <input type="text" id="serial_number" name="serial_number" value="{{ r.serial_number or '' }}" required>
+      </div>
+    </div>
+
+    <div class="section-title">Thruster Configuration</div>
+    <div class="grid-2">
+      <div>
+        <label for="thruster">Reference Thruster <span class="required">*</span>{{ tip('thruster') }}</label>
+        <select id="thruster" name="thruster" required>
+          <option value="R-4D-11"  {% if r.thruster == 'R-4D-11' %}selected{% endif %}>R-4D-11 (490 N bipropellant, MMH/NTO)</option>
+          <option value="AJ10-190" {% if r.thruster == 'AJ10-190' %}selected{% endif %}>AJ10-190 Shuttle OMS (26.7 kN, MMH/NTO)</option>
+          <option value="OTHER"    {% if r.thruster == 'OTHER' %}selected{% endif %}>Other / custom</option>
+        </select>
+      </div>
+    </div>
+    <input type="hidden" id="pre_stab_row"  name="pre_stab_row"  value="{{ r.pre_stab_row if r.pre_stab_row is not none else 0 }}">
+    <input type="hidden" id="post_stab_row" name="post_stab_row" value="{{ r.post_stab_row if r.post_stab_row is not none else 0 }}">
+    <input type="hidden" id="ref_a_stab_row"  name="ref_a_stab_row"  value="{{ r.ref_a_stab_row if r.ref_a_stab_row is not none else 0 }}">
+    <input type="hidden" id="ref_b_stab_row" name="ref_b_stab_row" value="{{ r.ref_b_stab_row if r.ref_b_stab_row is not none else 0 }}">
+
+    <div class="section-title">Reference Burns (optional){{ tip('ref') }}</div>
+    <div class="grid-2">
+      <div class="file-group">
+        <span class="file-label">Reference Burn A (thrust N, Pc kPa, mdot kg/s){{ tip('telemetry') }}</span>
+        <div class="excel-input-row">
+          <input type="file" id="ref_a_excel" name="ref_a_excel" accept=".xlsx,.xls">
+          <button type="button" class="btn-preview hidden" data-target="ref_a_excel" data-stab-input="ref_a_stab_row" data-label="Reference Burn A">Review</button>
+        </div>
+        {% if r.has_ref_a %}<span class="file-on-file">✓ {{ r.ref_a_name or 'Data on file' }}<span class="replace-hint"> — choose a file to replace it</span></span>{% endif %}
+        <span class="stab-status" id="ref_a-stab-status">No steady-state point set — full dataset will be used</span>
+        <div class="stab-preview hidden" id="ref_a-stab-preview">
+          <span class="stab-preview-label">Data from steady-state point onward</span>
+          <canvas id="ref_a-stab-chart"></canvas>
+          <div class="stab-reduction hidden" id="ref_a-stab-averages"></div>
+        </div>
+      </div>
+      <div class="file-group">
+        <span class="file-label">Reference Burn B (thrust N, Pc kPa, mdot kg/s){{ tip('telemetry') }}</span>
+        <div class="excel-input-row">
+          <input type="file" id="ref_b_excel" name="ref_b_excel" accept=".xlsx,.xls">
+          <button type="button" class="btn-preview hidden" data-target="ref_b_excel" data-stab-input="ref_b_stab_row" data-label="Reference Burn B">Review</button>
+        </div>
+        {% if r.has_ref_b %}<span class="file-on-file">✓ {{ r.ref_b_name or 'Data on file' }}<span class="replace-hint"> — choose a file to replace it</span></span>{% endif %}
+        <span class="stab-status" id="ref_b-stab-status">No steady-state point set — full dataset will be used</span>
+        <div class="stab-preview hidden" id="ref_b-stab-preview">
+          <span class="stab-preview-label">Data from steady-state point onward</span>
+          <canvas id="ref_b-stab-chart"></canvas>
+          <div class="stab-reduction hidden" id="ref_b-stab-reduction"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-title">Burn Telemetry{{ tip('telemetry') }}</div>
+    <div class="grid-2">
+      <div class="file-group">
+        <span class="file-label">First Ignition Telemetry (thrust N, Pc kPa, mdot kg/s) <span class="required">*</span>{{ tip('ign') }}{{ tip('telemetry') }}</span>
+        <div class="excel-input-row">
+          <input type="file" id="pre_excel" name="pre_excel" accept=".xlsx,.xls">
+          <button type="button" class="btn-preview hidden" data-target="pre_excel" data-stab-input="pre_stab_row" data-label="First Ignition">Review</button>
+        </div>
+        {% if r.has_pre %}<span class="file-on-file">✓ {{ r.pre_name or 'Data on file' }}<span class="replace-hint"> — choose a file to replace it</span></span>{% endif %}
+        <span class="stab-status" id="pre-stab-status">No steady-state point set — full dataset will be used</span>
+        <div class="stab-preview hidden" id="pre-stab-preview">
+          <span class="stab-preview-label">Data from steady-state point onward</span>
+          <canvas id="pre-stab-chart"></canvas>
+          <div class="stab-reduction hidden" id="pre-stab-averages"></div>
+        </div>
+        <div class="result-field">
+          <span class="file-label">First Ignition Result <span class="required">*</span>{{ tip('result') }}</span>
+          <div class="result-radios">
+            <label class="result-radio">
+              <input type="radio" name="pre_result" value="green" {% if (r.pre_result or 'green') == 'green' %}checked{% endif %}>
+              <span class="dot green"></span>
+              <span class="result-radio-text">Nominal: within 5% of first ignition</span>
+            </label>
+            <label class="result-radio">
+              <input type="radio" name="pre_result" value="yellow" {% if r.pre_result == 'yellow' %}checked{% endif %}>
+              <span class="dot yellow"></span>
+              <span class="result-radio-text">Degraded: 5 to 15% loss</span>
+            </label>
+            <label class="result-radio">
+              <input type="radio" name="pre_result" value="red" {% if r.pre_result == 'red' %}checked{% endif %}>
+              <span class="dot red"></span>
+              <span class="result-radio-text">Out of limits: over 15% loss</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="file-group">
+        <span class="file-label">Re-ignition Telemetry (thrust N, Pc kPa, mdot kg/s) <span class="required">*</span>{{ tip('ign') }}{{ tip('telemetry') }}</span>
+        <div class="excel-input-row">
+          <input type="file" id="post_excel" name="post_excel" accept=".xlsx,.xls">
+          <button type="button" class="btn-preview hidden" data-target="post_excel" data-stab-input="post_stab_row" data-label="Re-ignition">Review</button>
+        </div>
+        {% if r.has_post %}<span class="file-on-file">✓ {{ r.post_name or 'Data on file' }}<span class="replace-hint"> — choose a file to replace it</span></span>{% endif %}
+        <span class="stab-status" id="post-stab-status">No steady-state point set — full dataset will be used</span>
+        <div class="stab-preview hidden" id="post-stab-preview">
+          <span class="stab-preview-label">Data from steady-state point onward</span>
+          <canvas id="post-stab-chart"></canvas>
+          <div class="stab-reduction hidden" id="post-stab-reduction"></div>
+        </div>
+        <div class="result-field">
+          <span class="file-label">Re-ignition Result <span class="required">*</span>{{ tip('result') }}</span>
+          <div class="result-radios">
+            <label class="result-radio">
+              <input type="radio" name="post_result" value="green" {% if (r.post_result or 'green') == 'green' %}checked{% endif %}>
+              <span class="dot green"></span>
+              <span class="result-radio-text">Nominal: within 5% of first ignition</span>
+            </label>
+            <label class="result-radio">
+              <input type="radio" name="post_result" value="yellow" {% if r.post_result == 'yellow' %}checked{% endif %}>
+              <span class="dot yellow"></span>
+              <span class="result-radio-text">Degraded: 5 to 15% loss</span>
+            </label>
+            <label class="result-radio">
+              <input type="radio" name="post_result" value="red" {% if r.post_result == 'red' %}checked{% endif %}>
+              <span class="dot red"></span>
+              <span class="result-radio-text">Out of limits: over 15% loss</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-title">Hardware Photos</div>
+    <div class="grid-2">
+
+      <div class="image-input-group">
+        <span class="file-label">First Ignition Photo</span>
+        <div class="source-toggle">
+          <button type="button" id="before-source-file" class="source-btn active">Upload File</button>
+          <button type="button" id="before-source-webcam" class="source-btn">Use Webcam</button>
+        </div>
+        <div id="before-file-section">
+          <input type="file" name="before_image" accept="image/*">
+          {% if r.has_before %}<span class="file-on-file">✓ Image on file — choose a file to replace it</span>{% endif %}
+          <img id="before-file-preview" class="cam-preview {% if not (r.has_before and r.id) %}hidden{% endif %}" alt="First ignition preview"
+               {% if r.has_before and r.id %}src="{{ url_for('report_image', report_id=r.id, which='before') }}"{% endif %}>
+        </div>
+        <div id="before-cam-section" class="hidden">
+          <video id="before-video" autoplay playsinline class="cam-video hidden"></video>
+          <img id="before-preview" class="cam-preview hidden" alt="Captured image">
+          <canvas id="before-canvas" class="hidden"></canvas>
+          <div class="cam-controls">
+            <button type="button" id="before-capture" class="cam-btn hidden">Capture</button>
+            <button type="button" id="before-retake" class="cam-btn hidden">Retake</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="image-input-group">
+        <span class="file-label">Re-ignition Photo</span>
+        <div class="source-toggle">
+          <button type="button" id="after-source-file" class="source-btn active">Upload File</button>
+          <button type="button" id="after-source-webcam" class="source-btn">Use Webcam</button>
+        </div>
+        <div id="after-file-section">
+          <input type="file" name="after_image" accept="image/*">
+          {% if r.has_after %}<span class="file-on-file">✓ Image on file — choose a file to replace it</span>{% endif %}
+          <img id="after-file-preview" class="cam-preview {% if not (r.has_after and r.id) %}hidden{% endif %}" alt="Re-ignition preview"
+               {% if r.has_after and r.id %}src="{{ url_for('report_image', report_id=r.id, which='after') }}"{% endif %}>
+        </div>
+        <div id="after-cam-section" class="hidden">
+          <video id="after-video" autoplay playsinline class="cam-video hidden"></video>
+          <img id="after-preview" class="cam-preview hidden" alt="Captured image">
+          <canvas id="after-canvas" class="hidden"></canvas>
+          <div class="cam-controls">
+            <button type="button" id="after-capture" class="cam-btn hidden">Capture</button>
+            <button type="button" id="after-retake" class="cam-btn hidden">Retake</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div id="image-error" class="error-banner hidden"></div>
+
+    <div class="submit-row">
+      {% if not admin_edit %}<button type="submit" name="action" value="draft" class="btn-secondary" formnovalidate>Save Draft</button>{% endif %}
+      <button type="submit" name="action" value="finalize">{{ 'Save Changes & Regenerate PDF' if admin_edit else 'Finalize' }}</button>
+    </div>
+
+    {% if r.status == 'final' %}
+    <div class="section-title">Report</div>
+    <div class="submit-row report-actions">
+      <a href="{{ url_for('view_report', filename=r.filename) }}" target="_blank" class="btn-secondary">View PDF</a>
+      <a href="{{ url_for('download_report', filename=r.filename) }}" class="btn-secondary">Download PDF</a>
+    </div>
+    {% endif %}
+
+  </form>
+</div>
+
+<script>
+  // Read-only mode for viewing a finalized report: lock inputs, hide actions
+  // that don't apply (upload, submit, webcam). Review stays for raw data.
+  (function () {
+    const form = document.getElementById('report-form');
+    if (!form.dataset.viewOnly) return;
+    form.querySelectorAll('input, select, textarea, button:not(.btn-preview)').forEach(function (el) { el.disabled = true; });
+    form.querySelectorAll('.submit-row:not(.report-actions), .source-toggle, .replace-hint, input[type="file"]').forEach(function (el) {
+      el.classList.add('hidden');
+    });
+  })();
+</script>
+
+<div id="preview-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-header-text">
+        <span class="modal-title" id="modal-title">Telemetry Preview</span>
+        <span class="modal-subtitle">Select a record to use as the steady-state start point{{ tip('steady', 'below') }}</span>
+      </div>
+      <button type="button" id="modal-close" class="modal-close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="modal-loading" class="modal-loading">Loading…</div>
+      <div id="modal-error" class="modal-error hidden"></div>
+      <div id="modal-table-wrap" class="hidden">
+        <div class="chart-container">
+          <canvas id="preview-chart"></canvas>
+        </div>
+        <table class="preview-table">
+          <thead>
+            <tr>
+              <th class="expand-col"></th>
+              <th>Date / Time</th>
+              <th>Thrust (N){{ tip('thrust', 'below') }}</th>
+              <th>Pc (kPa){{ tip('pc', 'below') }}</th>
+              <th>mdot (kg/s){{ tip('mdot', 'below') }}</th>
+            </tr>
+          </thead>
+          <tbody id="preview-tbody"></tbody>
+        </table>
+        <p class="modal-note">Click a row to set the steady-state start point — data from that moment onward will be averaged</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Chart.js vertical line plugin
+  const stabLinePlugin = {
+    id: 'stabLine',
+    afterDraw(chart) {
+      const idx = chart.options.plugins.stabLine?.index;
+      if (idx === undefined || idx === null) return;
+      const meta = chart.getDatasetMeta(0);
+      if (!meta.data[idx]) return;
+      const x = meta.data[idx].x;
+      const { top, bottom } = chart.chartArea;
+      const ctx = chart.ctx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#1F4E79';
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
+  Chart.register(stabLinePlugin);
+  let previewChart = null;
+
+  (function () {
+    const modal      = document.getElementById('preview-modal');
+    const modalTitle = document.getElementById('modal-title');
+    const closeBtn   = document.getElementById('modal-close');
+    const loading    = document.getElementById('modal-loading');
+    const errorEl    = document.getElementById('modal-error');
+    const tableWrap  = document.getElementById('modal-table-wrap');
+    const tbody      = document.getElementById('preview-tbody');
+
+    let activeStabInput  = null;
+    let activeStatusEl   = null;
+    let activePrefix     = null;
+    const stabPreviewCharts = { pre: null, post: null, ref_a: null, ref_b: null };
+    const stabAverages = { pre: null, post: null, ref_a: null, ref_b: null };
+    const AVERAGES_ONLY_PREFIXES = ['pre', 'ref_a'];
+    const REDUCTION_PAIRS = [
+      { base: 'pre', target: 'post', elId: 'post-stab-reduction' },
+      { base: 'ref_a', target: 'ref_b', elId: 'ref_b-stab-reduction' },
+    ];
+    const G0 = 9.80665;
+    const TIPS = {{ GLOSSARY|tojson }};
+    function tipHtml(key) {
+      return '<span class="tip" tabindex="0" role="note" data-tip="' + TIPS[key].replace(/"/g, '&quot;') + '">?</span>';
+    }
+
+    function avg(arr, key) {
+      return arr.reduce((sum, r) => sum + r[key], 0) / arr.length;
+    }
+
+    function updateReductionDisplay(prefix) {
+      const pair = REDUCTION_PAIRS.find(p => p.base === prefix || p.target === prefix);
+      if (!pair) return;
+      const el = document.getElementById(pair.elId);
+      if (!stabAverages[pair.base] || !stabAverages[pair.target]) {
+        el.classList.add('hidden');
+        return;
+      }
+      const rows = [['Thrust (N)', 'thrust', 1], ['Pc (kPa)', 'pc', 1], ['mdot (kg/s)', 'mdot', 4], ['Isp (s)', 'isp', 1], ['Jet power (kW)', 'jet', 1]].map(function ([label, key, dp]) {
+        const baseVal   = stabAverages[pair.base][key];
+        const targetVal = stabAverages[pair.target][key];
+        const pct = baseVal === 0 ? 0 : ((targetVal - baseVal) / baseVal) * 100;
+        const sign = pct > 0 ? '+' : '';
+        return `${label} ${tipHtml(key)} avg: ${targetVal.toFixed(dp)} (${sign}${pct.toFixed(1)}% vs ${pair.base === 'pre' ? 'first ignition' : 'Reference Burn A'})`;
+      });
+      el.innerHTML = rows.map(r => `<div>${r}</div>`).join('');
+      el.classList.remove('hidden');
+    }
+
+    const EXCEL_INPUT_IDS = {
+      pre_excel: 'pre',
+      post_excel: 'post',
+      ref_a_excel: 'ref_a',
+      ref_b_excel: 'ref_b',
+    };
+
+    Object.keys(EXCEL_INPUT_IDS).forEach(function (inputId) {
+      const fileInput  = document.getElementById(inputId);
+      const previewBtn = document.querySelector(`[data-target="${inputId}"]`);
+      const prefix     = EXCEL_INPUT_IDS[inputId];
+      fileInput.addEventListener('change', function () {
+        previewBtn.classList.toggle('hidden', !this.files.length);
+        // A new file invalidates any prior steady-state preview for this dataset.
+        document.getElementById(`${prefix}-stab-preview`).classList.add('hidden');
+        if (stabPreviewCharts[prefix]) { stabPreviewCharts[prefix].destroy(); stabPreviewCharts[prefix] = null; }
+        stabAverages[prefix] = null;
+        updateReductionDisplay(prefix);
+        if (AVERAGES_ONLY_PREFIXES.includes(prefix)) document.getElementById(`${prefix}-stab-averages`).classList.add('hidden');
+
+        if (!this.files.length) return;
+        const fd = new FormData();
+        fd.append('excel_file', this.files[0]);
+        fetch('{{ url_for("preview_excel") }}', { method: 'POST', body: fd })
+          .then(r => r.json())
+          .then(data => {
+            if (data.error || !this.files.length) return;
+            renderStabPreview(prefix, data.snapshots, 0);
+          })
+          .catch(() => {});
+      });
+      previewBtn.addEventListener('click', function () {
+        activeStabInput = document.getElementById(previewBtn.dataset.stabInput);
+        activeStatusEl  = document.getElementById(`${prefix}-stab-status`);
+        activePrefix    = prefix;
+        openPreview(fileInput, previewBtn.dataset.label, prefix);
+      });
+      // Reopened draft / finalized report with stored data: Review reads from the server.
+      if (hasStoredData(prefix)) previewBtn.classList.remove('hidden');
+    });
+
+    function hasStoredData(prefix) {
+      const form = document.getElementById('report-form');
+      if (!form.dataset.reportId) return false;
+      const key = { pre: 'hasPre', post: 'hasPost', ref_a: 'hasRefA', ref_b: 'hasRefB' }[prefix];
+      return form.dataset[key] === '1';
+    }
+
+    // Render an inline chart of the data from the steady-state point onward.
+    function renderStabPreview(prefix, snapshots, stabRowIndex) {
+      const allRows = snapshots.flatMap(s => [s, ...(s.detail || [])]);
+      const sliced = allRows.filter(r => r.row_index >= stabRowIndex);
+      if (!sliced.length) return;
+
+      const aThrust = avg(sliced, 'thrust'), aMdot = avg(sliced, 'mdot');
+      stabAverages[prefix] = { thrust: aThrust, pc: avg(sliced, 'pc'), mdot: aMdot, isp: aMdot > 0 ? aThrust / (aMdot * G0) : 0, jet: aMdot > 0 ? aThrust * aThrust / (2 * aMdot) / 1000 : 0 };
+      updateReductionDisplay(prefix);
+
+      if (AVERAGES_ONLY_PREFIXES.includes(prefix)) {
+        const avgEl = document.getElementById(`${prefix}-stab-averages`);
+        const a = stabAverages[prefix];
+                avgEl.innerHTML = `<div>Thrust ${tipHtml('thrust')} avg: ${a.thrust.toFixed(1)} N</div><div>Pc ${tipHtml('pc')} avg: ${a.pc.toFixed(1)} kPa</div><div>mdot ${tipHtml('mdot')} avg: ${a.mdot.toFixed(4)} kg/s</div><div>Isp ${tipHtml('isp')}: ${a.isp.toFixed(1)} s</div><div>Jet power ${tipHtml('jet')}: ${a.jet.toFixed(1)} kW</div>`;
+        avgEl.classList.remove('hidden');
+      }
+      const wrap = document.getElementById(`${prefix}-stab-preview`);
+      const ctx  = document.getElementById(`${prefix}-stab-chart`).getContext('2d');
+      if (stabPreviewCharts[prefix]) stabPreviewCharts[prefix].destroy();
+      stabPreviewCharts[prefix] = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: sliced.map(s => s.time.slice(11)),
+          datasets: [
+            { label: 'Thrust (N)', yAxisID: 'y', data: sliced.map(s => s.thrust), borderColor: '#1F4E79', backgroundColor: 'transparent', pointRadius: 1.5, borderWidth: 1.5 },
+            { label: 'Pc (kPa)', yAxisID: 'y1', data: sliced.map(s => s.pc), borderColor: '#E07A1F', backgroundColor: 'transparent', pointRadius: 1.5, borderWidth: 1.5 },
+            { label: 'mdot (kg/s)', yAxisID: 'y2', data: sliced.map(s => s.mdot), borderColor: '#2A9D8F', backgroundColor: 'transparent', pointRadius: 1.5, borderWidth: 1.5 },
+          ]
+        },
+        options: {
+          responsive: true,
+          animation: false,
+          plugins: { legend: { labels: { boxWidth: 12, font: { size: 10 } } } },
+          scales: {
+            x: { ticks: { maxTicksLimit: 8, font: { size: 9 } } },
+            y:  { position: 'left',  title: { display: true, text: 'N',     font: { size: 10 } } },
+            y1: { position: 'right', title: { display: true, text: 'kPa',   font: { size: 10 } }, grid: { drawOnChartArea: false } },
+            y2: { position: 'right', title: { display: true, text: 'kg/s',  font: { size: 10 } }, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+      wrap.classList.remove('hidden');
+    }
+
+    closeBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', function (e) {
+      if (e.target === modal) closeModal();
+    });
+
+    function openPreview(fileInput, label, prefix) {
+      const useFile = fileInput.files.length > 0;
+      if (!useFile && !hasStoredData(prefix)) return;
+      modalTitle.textContent = label.toUpperCase() + ' DATA';
+      modal.classList.remove('hidden');
+      loading.classList.remove('hidden');
+      errorEl.classList.add('hidden');
+      tableWrap.classList.add('hidden');
+
+      let request;
+      if (useFile) {
+        const fd = new FormData();
+        fd.append('excel_file', fileInput.files[0]);
+        request = fetch('{{ url_for("preview_excel") }}', { method: 'POST', body: fd });
+      } else {
+        const reportId = document.getElementById('report-form').dataset.reportId;
+        request = fetch(`/reports/${reportId}/data/${prefix}`);
+      }
+
+      request
+        .then(r => r.json())
+        .then(data => {
+          loading.classList.add('hidden');
+          if (data.error) {
+            errorEl.textContent = data.error;
+            errorEl.classList.remove('hidden');
+            return;
+          }
+
+          function makeRow(r, isDetail) {
+            const tr = document.createElement('tr');
+            tr.className = isDetail ? 'preview-detail-row' : 'preview-snapshot-row';
+            tr.dataset.rowIndex = r.row_index;
+            tr.dataset.time = r.time;
+            if (isDetail) tr.classList.add('hidden');
+            tr.innerHTML = `<td></td><td class="mono">${r.time}</td><td>${r.thrust}</td><td>${r.pc}</td><td>${r.mdot}</td>`;
+            tr.addEventListener('click', function (e) {
+              if (e.target.closest('td:first-child')) return;
+              if (document.getElementById('report-form').dataset.viewOnly) return;
+              tbody.querySelectorAll('.preview-snapshot-row, .preview-detail-row').forEach(r => r.classList.remove('selected-row'));
+              tr.classList.add('selected-row');
+              activeStabInput.value = r.row_index;
+              activeStatusEl.textContent = 'Steady-state start: ' + r.time;
+              activeStatusEl.classList.add('stab-set');
+              if (previewChart) {
+                previewChart.options.plugins.stabLine.index = Math.floor(r.row_index / 30);
+                previewChart.update('none');
+              }
+              renderStabPreview(activePrefix, data.snapshots, r.row_index);
+              closeModal();
+            });
+            return tr;
+          }
+
+          if (previewChart) { previewChart.destroy(); previewChart = null; }
+          const ctx = document.getElementById('preview-chart').getContext('2d');
+          previewChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels: data.snapshots.map(s => s.time.slice(11)),
+              datasets: [
+                { label: 'Thrust (N)', yAxisID: 'y', data: data.snapshots.map(s => s.thrust), borderColor: '#1F4E79', backgroundColor: 'transparent', pointRadius: 2, borderWidth: 1.5 },
+                { label: 'Pc (kPa)', yAxisID: 'y1', data: data.snapshots.map(s => s.pc), borderColor: '#E07A1F', backgroundColor: 'transparent', pointRadius: 2, borderWidth: 1.5 },
+                { label: 'mdot (kg/s)', yAxisID: 'y2', data: data.snapshots.map(s => s.mdot), borderColor: '#2A9D8F', backgroundColor: 'transparent', pointRadius: 2, borderWidth: 1.5 },
+              ]
+            },
+            options: {
+              responsive: true,
+              animation: false,
+              plugins: {
+                stabLine: { index: null },
+                legend: { labels: { boxWidth: 12, font: { size: 11 } } }
+              },
+              scales: {
+                x: { ticks: { maxTicksLimit: 10, font: { size: 10 } } },
+                y:  { position: 'left',  title: { display: true, text: 'N',     font: { size: 11 } } },
+            y1: { position: 'right', title: { display: true, text: 'kPa',   font: { size: 11 } }, grid: { drawOnChartArea: false } },
+            y2: { position: 'right', title: { display: true, text: 'kg/s',  font: { size: 11 } }, grid: { drawOnChartArea: false } }
+              }
+            }
+          });
+
+          tbody.innerHTML = '';
+          data.snapshots.forEach(function (snap) {
+            const snapTr = makeRow(snap, false);
+            if (snap.detail && snap.detail.length) {
+              const toggle = document.createElement('span');
+              toggle.className = 'expand-btn';
+              toggle.textContent = '▶';
+              snapTr.cells[0].appendChild(toggle);
+              const detailRows = snap.detail.map(d => makeRow(d, true));
+              detailRows.forEach(dr => tbody.appendChild(dr));
+              const expandCell = snapTr.cells[0];
+              expandCell.addEventListener('click', function (e) {
+                e.stopPropagation();
+                const expanded = toggle.textContent === '▼';
+                toggle.textContent = expanded ? '▶' : '▼';
+                detailRows.forEach(dr => dr.classList.toggle('hidden', expanded));
+              });
+              tbody.insertBefore(snapTr, detailRows[0]);
+            } else {
+              tbody.appendChild(snapTr);
+            }
+          });
+
+          tableWrap.classList.remove('hidden');
+        })
+        .catch(() => {
+          loading.classList.add('hidden');
+          errorEl.textContent = 'Failed to load preview.';
+          errorEl.classList.remove('hidden');
+        });
+    }
+
+    function closeModal() {
+      modal.classList.add('hidden');
+    }
+
+    // Restore the steady-state preview for a reopened draft's stored data.
+    (function restoreStoredPreviews() {
+      const form = document.getElementById('report-form');
+      const reportId = form.dataset.reportId;
+      if (!reportId) return;
+
+      function findSnapshotTime(snapshots, rowIndex) {
+        for (const s of snapshots) {
+          if (s.row_index === rowIndex) return s.time;
+          if (s.detail) for (const d of s.detail) if (d.row_index === rowIndex) return d.time;
+        }
+        return null;
+      }
+
+      [['pre', form.dataset.hasPre], ['post', form.dataset.hasPost],
+       ['ref_a', form.dataset.hasRefA], ['ref_b', form.dataset.hasRefB]].forEach(function ([prefix, hasData]) {
+        if (hasData !== '1') return;
+        const stabRow = parseInt(document.getElementById(`${prefix}_stab_row`).value || '0', 10) || 0;
+        fetch(`/reports/${reportId}/data/${prefix}`)
+          .then(r => (r.ok ? r.json() : null))
+          .then(d => {
+            if (!d || !d.snapshots) return;
+            renderStabPreview(prefix, d.snapshots, stabRow);
+            if (stabRow > 0) {
+              const t = findSnapshotTime(d.snapshots, stabRow);
+              if (t) {
+                const st = document.getElementById(`${prefix}-stab-status`);
+                st.textContent = 'Steady-state start: ' + t;
+                st.classList.add('stab-set');
+              }
+            }
+          })
+          .catch(() => {});
+      });
+    })();
+  })();
+</script>
+<script>
+  // Form state persistence
+  (function () {
+    const FORM_KEY = 'thruster_form_state';
+    const form = document.getElementById('report-form');
+    // When reopening a saved draft, the server prefills the fields; don't let
+    // the new-report autosave restore stale values over them.
+    if (form.dataset.editing) { form.addEventListener('submit', () => localStorage.removeItem(FORM_KEY)); return; }
+    const textFields = ['test_conductor', 'customer', 'test_request', 'serial_number', 'model_number', 'part_number'];
+    const selectFields = ['location', 'thruster'];
+    const radioNames = ['pre_result', 'post_result'];
+
+    function save() {
+      const state = {};
+      textFields.concat(selectFields).forEach(id => {
+        const el = document.getElementById(id);
+        if (el) state[id] = el.value;
+      });
+      radioNames.forEach(name => {
+        const checked = form.querySelector(`input[name="${name}"]:checked`);
+        if (checked) state[name] = checked.value;
+      });
+      localStorage.setItem(FORM_KEY, JSON.stringify(state));
+    }
+
+    const saved = JSON.parse(localStorage.getItem(FORM_KEY) || '{}');
+    textFields.concat(selectFields).forEach(id => {
+      const el = document.getElementById(id);
+      if (el && saved[id] !== undefined) el.value = saved[id];
+    });
+    radioNames.forEach(name => {
+      if (saved[name]) {
+        const radio = form.querySelector(`input[name="${name}"][value="${saved[name]}"]`);
+        if (radio) radio.checked = true;
+      }
+    });
+
+    textFields.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', save);
+    });
+    selectFields.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', save);
+    });
+    radioNames.forEach(name => {
+      form.querySelectorAll(`input[name="${name}"]`).forEach(r => r.addEventListener('change', save));
+    });
+    form.addEventListener('submit', () => localStorage.removeItem(FORM_KEY));
+  })();
+</script>
+<script src="{{ url_for('static', filename='camera.js') }}"></script>
+<script src="{{ url_for('static', filename='tooltips.js') }}"></script>
+</body>
+</html>

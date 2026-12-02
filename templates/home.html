@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thruster Performance Report Generator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% from '_tips.html' import tip %}
+
+<header>
+  <a href="{{ url_for('home') }}" class="header-brand">
+    <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo" class="header-logo">
+    <h1>Thruster Performance Report Generator</h1>
+  </a>
+  {% if current_user %}
+  <div class="header-user">
+    <div class="header-user-avatar">
+      <img src="{{ url_for('user_photo') }}" alt="" class="header-user-photo" onerror="this.remove()">
+      <span class="header-user-initial">{{ current_user[0]|upper }}</span>
+    </div>
+    <span class="header-user-name">{{ current_user }}</span>
+    {% if is_admin %}<a href="{{ url_for('manage') }}" class="header-manage">Manage</a>{% endif %}
+  </div>
+  {% endif %}
+</header>
+
+<div class="container-wide">
+  <div id="network-warning" class="warning-banner hidden"></div>
+
+  <div class="dashboard">
+    <div class="dash-card">
+      <div class="dash-card-title">Total Reports</div>
+      <div class="dash-total">{{ stats.total }}</div>
+      <div class="dash-by-location">
+        {% for loc in ['WSTF', 'SSC', 'MSFC'] %}
+        <div class="dash-loc-row" data-location="{{ loc }}">
+          <span>{{ loc }}</span>
+          <span class="dash-loc-count">{{ stats.by_location.get(loc, 0) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="dash-card">
+      <div class="dash-card-title">Result Breakdown{{ tip('result', 'below') }}</div>
+      <div class="dash-results">
+        <div class="dash-result-row" data-result="green">
+          <span class="dash-result-label"><span class="badge-dot result-green-dot"></span>Nominal</span>
+          <span class="dash-result-count">{{ stats.by_result.get('green', 0) }}</span>
+        </div>
+        <div class="dash-result-row" data-result="yellow">
+          <span class="dash-result-label"><span class="badge-dot result-yellow-dot"></span>Degraded</span>
+          <span class="dash-result-count">{{ stats.by_result.get('yellow', 0) }}</span>
+        </div>
+        <div class="dash-result-row" data-result="red">
+          <span class="dash-result-label"><span class="badge-dot result-red-dot"></span>Out of Limits</span>
+          <span class="dash-result-count">{{ stats.by_result.get('red', 0) }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-card">
+      <div class="dash-card-title">Recent Activity</div>
+      {% if stats.recent %}
+      <ul class="dash-recent">
+        {% for r in stats.recent %}
+        <li class="dash-recent-row">
+          <div class="dash-recent-left">
+            <a href="{{ url_for('create', draft_id=r.id, view=1) }}" class="dash-recent-num mono">{{ r.report_number }}</a>
+            <span class="dash-sep">|</span>
+            <span class="dash-recent-customer">{{ r.customer }}</span>
+            <span class="dash-sep">|</span>
+            <span class="dash-recent-serial mono">{{ r.serial_number or '—' }}</span>
+          </div>
+          <span class="result-dot-{{ r.result }} dash-result-dot"></span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="dash-empty">No reports yet.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="home-toolbar">
+    <span class="report-count" id="report-count">{{ reports|length }} report{{ 's' if reports|length != 1 }}</span>
+    <a href="{{ url_for('create') }}" class="btn-primary">+ Create Report</a>
+  </div>
+
+  {% if reports %}
+  <div class="filter-bar">
+    <input type="text" id="filter-search" placeholder="Search report #, program, thruster, test request…">
+    <select id="filter-location">
+      <option value="">All Facilities</option>
+      <option value="WSTF">WSTF</option>
+      <option value="SSC">SSC</option>
+      <option value="MSFC">MSFC</option>
+    </select>
+    <select id="filter-result">
+      <option value="">All Results</option>
+      <option value="green">Nominal</option>
+      <option value="yellow">Degraded</option>
+      <option value="red">Out of Limits</option>
+    </select>
+    <div class="filter-date-range">
+      <input type="date" id="filter-date-from" title="From">
+      <span class="date-range-sep">–</span>
+      <input type="date" id="filter-date-to" title="To">
+    </div>
+  </div>
+
+  <hr class="mobile-divider">
+  <div class="report-table-wrap">
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>Report #</th>
+          <th>Date</th>
+          <th>Program</th>
+          <th>Facility</th>
+          <th>Thruster</th>
+          <th>Serial Number</th>
+          <th>Test Request #</th>
+          <th>Result</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in reports %}
+        {% set is_draft = r.status == 'draft' %}
+        <tr data-search="{{ r.report_number }} {{ r.customer }} {{ r.thruster }} {{ r.serial_number }} {{ r.test_request }}" data-location="{{ r.location }}" data-result="{{ r.result if not is_draft else 'draft' }}" data-date="{{ r.created_at[:10] }}">
+          <td data-label="Report #" class="mono">{% if is_draft %}{% if r.report_number %}{{ r.report_number }} {% endif %}<span class="status-badge status-draft">Draft</span>{% else %}{{ r.report_number }}{% endif %}</td>
+          <td data-label="Date">{{ r.created_at }}</td>
+          <td data-label="Program">{{ r.customer or '—' }}</td>
+          <td data-label="Facility">{{ r.location }}</td>
+          <td data-label="Thruster">{{ r.thruster or '—' }}</td>
+          <td data-label="Serial #" class="mono">{{ r.serial_number or '—' }}</td>
+          <td data-label="Test Request #" class="mono">{{ r.test_request or '—' }}</td>
+          <td data-label="Result">
+            {% if is_draft %}
+            <span class="dash-result-label result-muted">—</span>
+            {% else %}
+            <span class="dash-result-label">
+              <span class="result-{{ r.result }}-dot"></span>
+              {{ {'green': 'Nominal', 'yellow': 'Degraded', 'red': 'Out of Limits'}.get(r.result, '—') }}
+            </span>
+            {% endif %}
+          </td>
+          <td class="action-cell">
+            {% if is_draft %}
+            <a href="{{ url_for('create', draft_id=r.id) }}" class="btn-view">Edit</a>
+            {% else %}
+            <a href="{{ url_for('create', draft_id=r.id, view=1) }}" class="btn-view">View</a>
+            <a href="{{ url_for('download_report', filename=r.filename) }}" class="btn-view">Download</a>
+            {% if is_admin %}<a href="{{ url_for('create', draft_id=r.id, edit=1) }}" class="btn-view">Edit</a>
+            <form method="post" action="{{ url_for('reopen_report_route', report_id=r.id) }}" class="delete-form"
+                  onsubmit="return confirm('Revert this report to a draft? Its PDF will be unavailable until it is finalized again.');">
+              <button type="submit" class="btn-delete">Revert to Draft</button>
+            </form>{% endif %}
+            {% endif %}
+            {% if is_admin and is_draft %}
+            <form method="post" action="{{ url_for('delete_report_route', report_id=r.id) }}" class="delete-form"
+                  onsubmit="return confirm('Delete this draft? This cannot be undone.');">
+              <button type="submit" class="btn-delete">Delete</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pagination-bar">
+    <div></div>
+    <div id="page-controls" class="page-controls"></div>
+    <div class="page-size-wrap">
+      <select id="page-size-sel">
+        <option value="10" selected>10</option>
+        <option value="25">25</option>
+        <option value="50">50</option>
+        <option value="0">All</option>
+      </select>
+    </div>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <p>No reports yet.</p>
+    <a href="{{ url_for('create') }}" class="btn-primary">Create your first report</a>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+  (function () {
+    const search      = document.getElementById('filter-search');
+    const locationSel = document.getElementById('filter-location');
+    const resultSel   = document.getElementById('filter-result');
+    const dateFrom    = document.getElementById('filter-date-from');
+    const dateTo      = document.getElementById('filter-date-to');
+    const pageSizeSel = document.getElementById('page-size-sel');
+    const rows        = [...document.querySelectorAll('.report-table tbody tr')];
+    const countEl     = document.getElementById('report-count');
+    const pageControls = document.getElementById('page-controls');
+    const total       = rows.length;
+    let currentPage   = 1;
+
+    function getPageSize() {
+      const v = parseInt(pageSizeSel.value);
+      return v === 0 ? Infinity : v;
+    }
+
+    function matchedRows() {
+      const text = search.value.toLowerCase();
+      const loc  = locationSel.value;
+      const res  = resultSel.value;
+      const from = dateFrom.value;
+      const to   = dateTo.value;
+      return rows.filter(row => {
+        const date = row.dataset.date;
+        return (!text || row.dataset.search.toLowerCase().includes(text)) &&
+               (!loc  || row.dataset.location === loc) &&
+               (!res  || row.dataset.result   === res) &&
+               (!from || date >= from) &&
+               (!to   || date <= to);
+      });
+    }
+
+    function pageNums(current, total) {
+      if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+      if (current <= 4) return [1, 2, 3, 4, 5, '…', total];
+      if (current >= total - 3) return [1, '…', total-4, total-3, total-2, total-1, total];
+      return [1, '…', current-1, current, current+1, '…', total];
+    }
+
+    function render() {
+      const matched  = matchedRows();
+      const ps       = getPageSize();
+      const numPages = ps === Infinity ? 1 : Math.max(1, Math.ceil(matched.length / ps));
+      if (currentPage > numPages) currentPage = numPages;
+
+      const start = (currentPage - 1) * (ps === Infinity ? matched.length : ps);
+      const end   = ps === Infinity ? matched.length : start + ps;
+
+      rows.forEach(r => r.style.display = 'none');
+      matched.slice(start, end).forEach(r => r.style.display = '');
+
+      const vis = matched.length;
+      countEl.textContent = vis === total
+        ? `${total} report${total !== 1 ? 's' : ''}`
+        : `${vis} of ${total} report${total !== 1 ? 's' : ''}`;
+
+      if (numPages <= 1) { pageControls.innerHTML = ''; return; }
+
+      let html = `<button class="page-btn" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>&#8249;</button>`;
+      pageNums(currentPage, numPages).forEach(p => {
+        if (p === '…') {
+          html += `<span class="page-ellipsis">…</span>`;
+        } else {
+          html += `<button class="page-btn${p === currentPage ? ' active' : ''}" data-page="${p}">${p}</button>`;
+        }
+      });
+      html += `<button class="page-btn" data-page="${currentPage + 1}" ${currentPage === numPages ? 'disabled' : ''}>&#8250;</button>`;
+      pageControls.innerHTML = html;
+      pageControls.querySelectorAll('.page-btn:not([disabled])').forEach(btn => {
+        btn.addEventListener('click', () => { currentPage = parseInt(btn.dataset.page); render(); });
+      });
+    }
+
+    const FILTER_KEY = 'thruster_home_filters';
+    const filterEls = { search, location: locationSel, result: resultSel, dateFrom, dateTo, pageSize: pageSizeSel };
+
+    function saveFilters() {
+      try {
+        const state = {};
+        Object.entries(filterEls).forEach(([k, el]) => state[k] = el.value);
+        localStorage.setItem(FILTER_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function restoreFilters() {
+      try {
+        const state = JSON.parse(localStorage.getItem(FILTER_KEY) || '{}');
+        Object.entries(filterEls).forEach(([k, el]) => {
+          if (state[k] === undefined) return;
+          el.value = state[k];
+          if (el.tagName === 'SELECT' && el.value !== state[k]) el.value = el.options[0].value;
+        });
+      } catch (e) {}
+    }
+
+    function applyFilters() { currentPage = 1; saveFilters(); render(); }
+
+    search.addEventListener('input', applyFilters);
+    locationSel.addEventListener('change', applyFilters);
+    resultSel.addEventListener('change', applyFilters);
+    dateFrom.addEventListener('change', applyFilters);
+    dateTo.addEventListener('change', applyFilters);
+    pageSizeSel.addEventListener('change', applyFilters);
+
+    document.querySelectorAll('.dash-loc-row').forEach(row => {
+      row.addEventListener('click', () => {
+        const loc = row.dataset.location;
+        const isActive = row.classList.contains('active');
+        document.querySelectorAll('.dash-loc-row').forEach(r => r.classList.remove('active'));
+        locationSel.value = isActive ? '' : loc;
+        if (!isActive) row.classList.add('active');
+        applyFilters();
+      });
+    });
+
+    locationSel.addEventListener('change', () => {
+      document.querySelectorAll('.dash-loc-row').forEach(r => r.classList.remove('active'));
+      const a = document.querySelector(`.dash-loc-row[data-location="${locationSel.value}"]`);
+      if (a) a.classList.add('active');
+    });
+
+    document.querySelectorAll('.dash-result-row').forEach(row => {
+      row.addEventListener('click', () => {
+        const res = row.dataset.result;
+        const isActive = row.classList.contains('active');
+        document.querySelectorAll('.dash-result-row').forEach(r => r.classList.remove('active'));
+        resultSel.value = isActive ? '' : res;
+        if (!isActive) row.classList.add('active');
+        applyFilters();
+      });
+    });
+
+    resultSel.addEventListener('change', () => {
+      document.querySelectorAll('.dash-result-row').forEach(r => r.classList.remove('active'));
+      const a = document.querySelector(`.dash-result-row[data-result="${resultSel.value}"]`);
+      if (a) a.classList.add('active');
+    });
+
+    restoreFilters();
+    locationSel.dispatchEvent(new Event('change'));
+    resultSel.dispatchEvent(new Event('change'));
+    render();
+  })();
+
+  const params = new URLSearchParams(window.location.search);
+  const warning = params.get('warning');
+  if (warning) {
+    const el = document.getElementById('network-warning');
+    el.textContent = warning;
+    el.classList.remove('hidden');
+  }
+  if (params.get('draft')) {
+    const el = document.getElementById('network-warning');
+    el.textContent = 'Draft saved. Reopen it from the list to finish and finalize.';
+    el.classList.remove('hidden', 'warning-banner');
+    el.classList.add('info-banner');
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+  if (params.get('deleted')) {
+    const el = document.getElementById('network-warning');
+    el.textContent = 'Report deleted.';
+    el.classList.remove('hidden', 'warning-banner');
+    el.classList.add('info-banner');
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+  const newFile = params.get('new');
+  if (newFile) {
+    const a = document.createElement('a');
+    a.href = '/reports/' + encodeURIComponent(newFile) + '/download';
+    a.download = newFile;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+</script>
+<script src="{{ url_for('static', filename='tooltips.js') }}"></script>
+</body>
+</html>
