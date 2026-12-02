@@ -312,7 +312,7 @@
     card.addEventListener('click', ev => {
       if (ev.target.closest('.dm-chip, .dm-file, .dm-more')) return;
       if (S.dragged) return;
-      select(n.id, { push: true, center: false });
+      select(n.id, { push: true, center: S.view.s < 0.5 });
     });
     return card;
   }
@@ -360,7 +360,7 @@
     if (S.selected && !S.visible.has(S.selected)) S.selected = null;
     markSelection();
     renderTrail();
-    if (refit) fit();
+    if (refit) startView();
   }
 
   function layout() {
@@ -385,7 +385,7 @@
 
   function edgeClass(kind) {
     if (/reads|writes/.test(kind)) return 'data';
-    if (/renders/.test(kind)) return 'render';
+    if (/renders|gets its data/.test(kind)) return 'render';
     if (/links|submits|requests|redirects|loads/.test(kind)) return 'web';
     if (/uses/.test(kind)) return 'uses';
     return 'calls';
@@ -521,6 +521,14 @@
     const minX = 0, maxX = Math.max(...ps.map(p => p.x + p.w)) + 20;
     const maxY = Math.min(Math.max(...ps.map(p => p.y + p.h)), 2600);
     S.view.s = Math.min(1, Math.max(0.15, Math.min((r.width - 40) / (maxX - minX), (r.height - 30) / (maxY + 20))));
+    S.view.x = 20; S.view.y = 10;
+    applyView(true);
+  }
+  // Open at a size where the code is readable (about three columns across);
+  // the Fit button still zooms out to show everything.
+  function startView() {
+    const r = viewport.getBoundingClientRect();
+    S.view.s = Math.min(0.85, Math.max(0.45, (r.width - 40) / (3 * (CARD_W + COL_GAP))));
     S.view.x = 20; S.view.y = 10;
     applyView(true);
   }

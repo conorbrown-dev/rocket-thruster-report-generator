@@ -380,6 +380,8 @@ def build_graph():
     routes = {n["name"]: nid for nid, n in py.items() if n.get("route")}
     route_patterns = [(_route_regex(py[nid]["route"]), nid) for nid in routes.values()]
 
+    render_vars = {}   # page -> {route id: names it hands the template}
+
     # Python: function calls (resolved through local defs and `from utils.x import`)
     for rel, (tree, _lines_) in trees.items():
         scope = {**defs_by_file[rel], **imports_by_file[rel]}
@@ -404,6 +406,8 @@ def build_graph():
                         for page, meta in PAGES.items():
                             if meta["template"] == tpl:
                                 add(src_id, f"piece:{page}:{PIECES[page][0]['id']}", "renders")
+                                names = {k.arg for k in sub.keywords if k.arg}
+                                render_vars.setdefault(page, {}).setdefault(src_id, set()).update(names)
                     if name == "redirect":
                         for c in ast.walk(sub):
                             if (isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
@@ -420,6 +424,14 @@ def build_graph():
             for ext in EXTERNALS:
                 if any(word in code for word in ext.get("detect", [])):
                     add(src_id, ext["id"], ext.get("verb", "uses"))
+
+    # {% set r = report or {} %} makes r carry the route's data too.
+    for page, by_route in render_vars.items():
+        tpl_src = _read("templates/" + PAGES[page]["template"])
+        for names in by_route.values():
+            for alias, rhs in re.findall(r"\{%-?\s*set\s+(\w+)\s*=(.*?)%\}", tpl_src, re.S):
+                if any(re.search(r"\b" + re.escape(v) + r"\b", rhs) for v in list(names)):
+                    names.add(alias)
 
     for nid, n in py.items():
         if n["kind"] == "module":
@@ -449,6 +461,11 @@ def build_graph():
             for fn in j["functions"]:
                 if re.search(r"\b" + fn + r"\s*\(", code):
                     add(nid, js_id, "calls")
+        # Data: which route hands this piece the values in its {{ ... }} and {% ... %}?
+        jinja = " ".join(re.findall(r"\{\{.*?\}\}|\{%.*?%\}", code, re.S))
+        for rid, names in render_vars.get(n.get("page"), {}).items():
+            if any(re.search(r"\b" + re.escape(v) + r"\b", jinja) for v in names):
+                add(nid, rid, "gets its data from")
         for target, verb in n.pop("extra_edges", []):
             add(nid, target, verb)
 
