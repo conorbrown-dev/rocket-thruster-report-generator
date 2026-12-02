@@ -778,8 +778,8 @@
     } else {
       if (data.tab !== TAB) return;
       if (data.type === 'here') { if (S.open) setOpen(false); setPopped(true); }
-      if (data.type === 'gone') setPopped(false);
-      if (data.type === 'dock') { setPopped(false); setOpen(true); }
+      if (data.type === 'gone') { setPopped(false); clearPageHighlight(); }
+      if (data.type === 'dock') { setPopped(false); clearPageHighlight(); setOpen(true); }
     }
   };
 
@@ -898,7 +898,7 @@
       setOpen(true);
       followHost();
       setInterval(followHost, 500);
-      window.addEventListener('pagehide', () => post('gone'));
+      window.addEventListener('pagehide', () => { setPicking(false); clearPageHighlight(); post('gone'); });
       return;
     }
     addToggle();

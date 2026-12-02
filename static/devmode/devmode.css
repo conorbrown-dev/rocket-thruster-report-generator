@@ -110,7 +110,7 @@ html.dm-popup .dm-resizer { display: none; }
 .dm-btn.dm-icon { width: 30px; justify-content: center; padding: 0; font-size: 16px; }
 .dm-btn.active, .dm-pick.active { background: var(--accent, #ff9138); color: var(--on-accent, #121212); border-color: var(--accent, #ff9138); }
 .dm-select {
-  height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border-strong, #353a46);
+  width: auto; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border-strong, #353a46);
   background: var(--surface-2, #1b1e25); color: var(--text, #ebedf2); font: 500 12.5px var(--font, system-ui);
 }
 .dm-tools { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border, #262a33); flex-wrap: wrap; }
