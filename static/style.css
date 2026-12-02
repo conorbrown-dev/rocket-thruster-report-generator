@@ -92,8 +92,9 @@ header {
 
 .header-logo {
   height: 36px;
-  width: auto;
-  border-radius: 8px;
+  width: 36px;
+  flex: none;
+  filter: drop-shadow(0 4px 14px rgba(255, 145, 56, 0.25));
 }
 
 header h1 {
@@ -103,19 +104,6 @@ header h1 {
   font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
-}
-
-header h1::before {
-  content: '';
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 12px var(--accent);
-  vertical-align: middle;
-  transform: translateY(-1px);
 }
 
 .header-user {
@@ -1388,7 +1376,7 @@ a:focus-visible {
   header { padding: 10px 16px; gap: 12px; }
   header h1 { display: none; }
   .header-user-name { display: none; }
-  .header-logo { height: 30px; }
+  .header-logo { height: 30px; width: 30px; }
 
   .container-wide { padding: 0 12px; margin: 16px auto; }
 

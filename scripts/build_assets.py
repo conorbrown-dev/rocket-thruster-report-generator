@@ -4,7 +4,9 @@
 
 Writes:
   pdf_template/Thruster_Report_BLANK.pdf   blank two-page report template
-  static/logo.png, static/favicon.png        placeholder logo / favicon
+
+The web logo and favicons (static/logo.svg, logo.png, favicon.svg, favicon.png,
+apple-touch-icon.png) are real artwork now and are no longer generated here.
 
 Only PyMuPDF (already a dependency) is needed. The coordinates used for page 1
 must stay in sync with the constants at the top of utils/pdf_generator.py. To
@@ -232,10 +234,7 @@ def build_logo(path, width, height, label, size):
 
 def main():
     build_template()
-    static = os.path.join(ROOT, "static")
-    build_logo(os.path.join(static, "logo.png"), 156, 50, "YOUR LOGO", 16)
-    build_logo(os.path.join(static, "favicon.png"), 60, 60, "TP", 26)
-    print("Wrote", os.path.normpath(TEMPLATE_OUT), "and static/logo.png, static/favicon.png")
+    print("Wrote", os.path.normpath(TEMPLATE_OUT))
 
 
 if __name__ == "__main__":
