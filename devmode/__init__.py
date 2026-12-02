@@ -23,8 +23,9 @@ bp = Blueprint("devmode", __name__, url_prefix="/dev/api")
 _IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico")
 
 
-def _cached(resp, seconds=300):
-    resp.headers["Cache-Control"] = f"public, max-age={seconds}"
+def _cached(resp):
+    # Always ask the server again, so a new deploy shows up on the next reload.
+    resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
