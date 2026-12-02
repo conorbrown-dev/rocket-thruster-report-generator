@@ -4,7 +4,8 @@
 <script>
   window.DEVMODE = {
     page: {{ (request.endpoint or '')|tojson }},
-    api: {{ (request.script_root ~ '/dev/api')|tojson }}
+    api: {{ (request.script_root ~ '/dev/api')|tojson }},
+    window: {{ url_for('devmode_window')|tojson }}
   };
 </script>
 <script src="{{ url_for('static', filename='devmode/devmode.js') }}" defer></script>

@@ -14,7 +14,9 @@
 
   const CFG = window.DEVMODE || {};
   const API = CFG.api || '/dev/api';
-  const PAGE = CFG.page || '';
+  const POPUP = !!CFG.popup;                 // true inside the popped-out window
+  const WIN_NAME = 'rtr-devmode';
+  let PAGE = CFG.page || '';                 // the page being explained (changes in the popup)
   const HLJS = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/';
 
   const LAYERS = [
@@ -46,8 +48,29 @@
     visible: new Set(), pos: {}, expanded: new Set(),
     selected: null, trail: [], trailAt: -1,
     view: { x: 40, y: 20, s: 0.7 },
-    tree: null, file: null, picking: false,
+    tree: null, file: null, picking: false, popped: false,
   };
+
+  // Each browser tab gets an id that survives page loads, so a popped-out
+  // window and the tab it follows can find each other.
+  const TAB = (() => {
+    try {
+      let t = sessionStorage.getItem('devmode.tab');
+      if (!t) { t = Math.random().toString(36).slice(2); sessionStorage.setItem('devmode.tab', t); }
+      return t;
+    } catch (e) { return 'tab'; }
+  })();
+  const chan = 'BroadcastChannel' in window ? new BroadcastChannel('devmode') : null;
+  function post(type, extra) { if (chan) chan.postMessage(Object.assign({ type, tab: POPUP ? hostTab() : TAB }, extra || {})); }
+
+  // The window whose page we explain: this one, or in the popup the app
+  // window that opened it.
+  function hostWin() {
+    if (!POPUP) return window;
+    try { const o = window.opener; return o && !o.closed && o.document ? o : null; } catch (e) { return null; }
+  }
+  function hostDoc() { const w = hostWin(); return w ? w.document : null; }
+  function hostTab() { try { return hostWin().sessionStorage.getItem('devmode.tab'); } catch (e) { return null; } }
 
   // ------------------------------------------------------------- utilities
   function el(tag, attrs, kids) {
@@ -127,7 +150,7 @@
   }
 
   // ------------------------------------------------------------------ pane
-  let pane, viewport, canvas, svg, trailBar, codeTree, codeView, pickBtn, scopeSel, pageHl;
+  let pane, viewport, canvas, svg, trailBar, codeTree, codeView, pickBtn, scopeSel, hostNote;
 
   function buildPane() {
     pane = el('aside', { id: 'dm-pane', 'aria-label': 'Developer mode' });
@@ -138,7 +161,11 @@
         el('button', { class: 'dm-tab', 'data-tab': 'diagram', onclick: () => setTab('diagram'), text: 'Diagram' }),
         el('button', { class: 'dm-tab', 'data-tab': 'code', onclick: () => setTab('code'), text: 'Files & code' }),
       ]),
-      el('button', { class: 'dm-close', title: 'Close developer mode', onclick: () => setOpen(false), html: '&times;' }),
+      hostNote = el('span', { class: 'dm-host' }),
+      POPUP
+        ? el('button', { class: 'dm-headbtn', title: 'Put developer mode back beside the page', onclick: dockBack, text: '⇤ Put back' })
+        : el('button', { class: 'dm-headbtn', title: 'Open developer mode in its own window', onclick: popOut, text: '⧉ Pop out' }),
+      el('button', { class: 'dm-close', title: POPUP ? 'Close this window' : 'Close developer mode', onclick: () => POPUP ? window.close() : setOpen(false), html: '&times;' }),
     ]);
 
     // Diagram tab
@@ -146,7 +173,7 @@
       el('option', { value: 'page', text: 'This page' }), el('option', { value: 'all', text: 'Whole app' }),
     ]);
     scopeSel.value = S.scope;
-    pickBtn = el('button', { class: 'dm-btn dm-pick', onclick: () => setPicking(!S.picking), title: 'Then click anything on the page' }, ['⌖ Point at the page']);
+    pickBtn = el('button', { class: 'dm-btn dm-pick', onclick: () => setPicking(!S.picking), title: POPUP ? 'Then click anything in the app window' : 'Then click anything on the page' }, ['⌖ Point at the page']);
     const tools = el('div', { class: 'dm-tools' }, [
       scopeSel, pickBtn,
       el('span', { class: 'dm-spacer' }),
@@ -177,8 +204,6 @@
 
     pane.append(resizer, head, el('div', { class: 'dm-body' }, [diagram, code]));
     document.body.appendChild(pane);
-    pageHl = el('div', { class: 'dm-page-hl-layer' });
-    document.body.appendChild(pageHl);
 
     wireResize(resizer);
     wireTreeResize(code.querySelector('.dm-tree-resizer'));
@@ -187,6 +212,7 @@
   }
 
   function applyWidth() {
+    if (POPUP) return;
     const max = Math.max(360, window.innerWidth - 240);
     S.width = Math.min(Math.max(S.width, 360), max);
     document.documentElement.style.setProperty('--dm-w', S.width + 'px');
@@ -220,11 +246,11 @@
   }
 
   function setOpen(open) {
-    S.open = open; store.set('open', open);
+    S.open = open;
+    if (!POPUP) store.set('open', open);
     if (open && !pane) buildPane();
     document.documentElement.classList.toggle('dm-open', open);
-    const t = document.querySelector('.dm-toggle');
-    if (t) t.setAttribute('aria-pressed', open ? 'true' : 'false');
+    syncToggle();
     if (!open) { setPicking(false); clearPageHighlight(); return; }
     applyWidth();
     loadHighlighter();
@@ -592,9 +618,17 @@
   function piecesOnPage() {
     return (S.graph && S.graph.pages[PAGE] ? S.graph.pages[PAGE].pieces : []).map(id => S.byId[id]).filter(n => n && n.selector);
   }
-  function safeQuery(sel) { try { return [...document.querySelectorAll(sel)]; } catch (e) { return []; } }
-  function visibleEls(els) { return els.filter(x => !pane.contains(x) && x.getClientRects().length); }
+  function safeQuery(sel) { const d = hostDoc(); if (!d) return []; try { return [...d.querySelectorAll(sel)]; } catch (e) { return []; } }
+  function visibleEls(els) { return els.filter(x => !(pane && pane.contains(x)) && x.getClientRects().length); }
 
+  // The boxes drawn over the page live in the page's own document, so in the
+  // popup they appear in the app window.
+  function hlLayer() {
+    const d = hostDoc(); if (!d || !d.body) return null;
+    let l = d.querySelector('.dm-page-hl-layer');
+    if (!l) { l = d.createElement('div'); l.className = 'dm-page-hl-layer'; d.body.appendChild(l); }
+    return l;
+  }
   function highlightOnPage(n) {
     clearPageHighlight();
     const els = visibleEls(safeQuery(n.selector));
@@ -604,18 +638,20 @@
     updatePageHighlight();
   }
   function updatePageHighlight() {
-    if (!pageHl) return;
-    pageHl.innerHTML = '';
+    const layer = hlLayer(); if (!layer) return;
+    const d = layer.ownerDocument;
+    layer.innerHTML = '';
     (S.hlEls || []).forEach((x, i) => {
+      if (!x.isConnected) return;
       const r = x.getBoundingClientRect();
-      const box = el('div', { class: 'dm-page-hl', style: `left:${r.left - 4}px;top:${r.top - 4}px;width:${r.width + 8}px;height:${r.height + 8}px` });
-      if (i === 0) box.appendChild(el('span', { class: 'dm-page-hl-tag', text: S.hlTitle }));
-      pageHl.appendChild(box);
+      const box = d.createElement('div');
+      box.className = 'dm-page-hl';
+      box.style.cssText = `left:${r.left - 4}px;top:${r.top - 4}px;width:${r.width + 8}px;height:${r.height + 8}px`;
+      if (i === 0) { const tag = d.createElement('span'); tag.className = 'dm-page-hl-tag'; tag.textContent = S.hlTitle; box.appendChild(tag); }
+      layer.appendChild(box);
     });
   }
-  function clearPageHighlight() { S.hlEls = null; if (pageHl) pageHl.innerHTML = ''; }
-  window.addEventListener('scroll', () => { if (S.hlEls) updatePageHighlight(); }, { passive: true });
-  window.addEventListener('resize', () => { if (pane && S.open) { applyWidth(); } if (S.hlEls) updatePageHighlight(); });
+  function clearPageHighlight() { S.hlEls = null; const d = hostDoc(); const l = d && d.querySelector('.dm-page-hl-layer'); if (l) l.innerHTML = ''; }
 
   function pieceAt(target) {
     let best = null, bestArea = Infinity;
@@ -632,31 +668,120 @@
   function setPicking(on) {
     S.picking = on;
     if (pickBtn) pickBtn.classList.toggle('active', on);
-    document.documentElement.classList.toggle('dm-picking', on);
-    if (!on && !S.hlEls && pageHl) pageHl.innerHTML = '';
+    const d = hostDoc();
+    if (d) d.documentElement.classList.toggle('dm-picking', on);
+    if (!on && !S.hlEls) clearPageHighlight();
     if (on) ensureGraph();
   }
-  document.addEventListener('mousemove', e => {
-    if (!S.picking || !S.graph || pane.contains(e.target)) return;
+
+  // Listeners on the page being explained. In the popup they are added again
+  // each time the app window loads a new page.
+  function onHostScroll() { if (S.hlEls) updatePageHighlight(); }
+  function onPickMove(e) {
+    if (!S.picking || !S.graph || (pane && pane.contains(e.target))) return;
     const hit = pieceAt(e.target);
     S.hlEls = hit ? [hit.x] : null; S.hlTitle = hit ? hit.n.title : '';
     updatePageHighlight();
-  }, true);
-  document.addEventListener('click', e => {
-    if (!S.picking || pane.contains(e.target)) return;
+  }
+  function onPickClick(e) {
+    if (!S.picking || (pane && pane.contains(e.target))) return;
     e.preventDefault(); e.stopPropagation();
     const hit = pieceAt(e.target);
     setPicking(false);
     if (hit) {
+      if (POPUP) { try { window.focus(); } catch (err) {} }
       setTab('diagram');
       ensureGraph().then(() => { if (!canvas.querySelector('.dm-card')) renderDiagram(false); select(hit.n.id, { push: true, center: true }); });
     }
-  }, true);
-  document.addEventListener('keydown', e => {
+  }
+  function onKey(e) {
     if (e.key === 'Escape' && S.picking) { setPicking(false); return; }
+    if (POPUP) return;
     const typing = /input|textarea|select/i.test(e.target.tagName) || e.target.isContentEditable;
-    if (!typing && e.key === '`' && !e.ctrlKey && !e.metaKey && !e.altKey) setOpen(!S.open);
-  });
+    if (!typing && e.key === '`' && !e.ctrlKey && !e.metaKey && !e.altKey) toggleDevMode();
+  }
+  let wiredDoc = null;
+  function wireHost() {
+    const w = hostWin(); if (!w || w.document === wiredDoc) return false;
+    wiredDoc = w.document;
+    w.addEventListener('scroll', onHostScroll, { passive: true });
+    w.addEventListener('resize', onHostScroll);
+    wiredDoc.addEventListener('mousemove', onPickMove, true);
+    wiredDoc.addEventListener('click', onPickClick, true);
+    wiredDoc.addEventListener('keydown', onKey);
+    return true;
+  }
+  if (!POPUP) {
+    wireHost();
+    window.addEventListener('resize', () => { if (pane && S.open) applyWidth(); });
+  } else {
+    document.addEventListener('keydown', onKey);
+  }
+
+  // ------------------------------------------------------ separate window
+  function toast(msg) {
+    const t = el('div', { class: 'dm-toast', role: 'status', text: msg });
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 6000);
+  }
+  function popOut() {
+    const w = Math.min(1280, screen.availWidth - 40), h = Math.min(900, screen.availHeight - 40);
+    const win = window.open(CFG.window || '/dev/window', WIN_NAME, `popup=yes,width=${w},height=${h}`);
+    if (!win) { toast('Your browser blocked the new window. Allow pop-ups for this site, then try again.'); return; }
+    setOpen(false);
+    setPopped(true);
+    try { win.focus(); } catch (e) {}
+  }
+  function setPopped(on) { S.popped = on; syncToggle(); }
+  function syncToggle() {
+    const t = document.querySelector('.dm-toggle'); if (!t) return;
+    t.setAttribute('aria-pressed', S.open || S.popped ? 'true' : 'false');
+    t.classList.toggle('dm-popped', S.popped);
+    t.title = S.popped ? 'Developer mode is open in its own window. Click to close it.' : 'Developer mode: see the code behind this page (shortcut: `)';
+  }
+  function toggleDevMode() {
+    if (S.popped) { post('close'); setPopped(false); return; }
+    setOpen(!S.open);
+  }
+  function dockBack() { post('dock'); window.close(); }
+
+  // In the popup: notice when the app window moves to another page, and
+  // follow it.
+  function followHost() {
+    const w = hostWin();
+    if (!w) { setHostNote(null); return; }
+    let d; try { d = w.document; } catch (e) { setHostNote(null); return; }
+    if (d.readyState === 'loading' || !wireHost()) return;
+    setPicking(false);
+    S.hlEls = null;
+    const page = (w.DEVMODE && w.DEVMODE.page) || '';
+    setHostNote(d.title.split(' - ')[0] || 'the app');
+    if (page !== PAGE) {
+      PAGE = page;
+      if (S.graph && canvas.querySelector('.dm-card')) renderDiagram(S.scope === 'page');
+    }
+    post('here');
+  }
+  function setHostNote(title) {
+    if (!hostNote) return;
+    hostNote.textContent = title ? 'Following: ' + title : 'App window closed';
+    hostNote.classList.toggle('dm-host-off', !title);
+    document.title = 'Dev mode' + (title ? ' · ' + title : '');
+  }
+
+  if (chan) chan.onmessage = ({ data }) => {
+    if (!data || !data.type) return;
+    if (POPUP) {
+      if (data.tab !== hostTab()) return;
+      if (data.type === 'hello') { followHost(); post('here'); }
+      if (data.type === 'close') window.close();
+    } else {
+      if (data.tab !== TAB) return;
+      if (data.type === 'here') { if (S.open) setOpen(false); setPopped(true); }
+      if (data.type === 'gone') setPopped(false);
+      if (data.type === 'dock') { setPopped(false); setOpen(true); }
+    }
+  };
 
   // ------------------------------------------------------------ IDE view
   function ensureTree() {
@@ -758,7 +883,7 @@
   function addToggle() {
     const header = document.querySelector('header');
     const btn = el('button', { class: 'dm-toggle', type: 'button', 'aria-pressed': 'false', title: 'Developer mode: see the code behind this page (shortcut: `)',
-      onclick: () => setOpen(!S.open) }, [el('span', { class: 'dm-toggle-icon', text: '</>' }), el('span', { class: 'dm-toggle-label', text: 'Dev mode' })]);
+      onclick: toggleDevMode }, [el('span', { class: 'dm-toggle-icon', text: '</>' }), el('span', { class: 'dm-toggle-label', text: 'Dev mode' })]);
     if (header) {
       const user = header.querySelector('.header-user');
       if (user) user.before(btn); else header.appendChild(btn);
@@ -768,7 +893,16 @@
   }
 
   function start() {
+    if (POPUP) {
+      document.documentElement.classList.add('dm-popup');
+      setOpen(true);
+      followHost();
+      setInterval(followHost, 500);
+      window.addEventListener('pagehide', () => post('gone'));
+      return;
+    }
     addToggle();
+    post('hello');
     const q = new URLSearchParams(location.search).get('dev');
     if (q === '1') S.open = true;
     if (q === '0') S.open = false;

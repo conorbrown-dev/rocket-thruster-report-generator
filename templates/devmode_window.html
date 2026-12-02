@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dev mode</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b0c0f">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {# The popped-out developer mode window (see devmode/__init__.py). It
+     explains whichever page is open in the app window that opened it. #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='devmode/devmode.css') }}">
+  <script>
+    window.DEVMODE = {
+      popup: true,
+      api: {{ (request.script_root ~ '/dev/api')|tojson }}
+    };
+  </script>
+  <script src="{{ url_for('static', filename='devmode/devmode.js') }}" defer></script>
+</head>
+<body></body>
+</html>

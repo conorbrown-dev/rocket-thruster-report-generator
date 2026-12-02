@@ -14,7 +14,7 @@ rows from the database.
 """
 import os
 
-from flask import Blueprint, jsonify, request, url_for
+from flask import Blueprint, jsonify, render_template, request, url_for
 
 from . import analysis
 
@@ -59,5 +59,12 @@ def graph():
     return _cached(jsonify(analysis.build_graph()))
 
 
+def window():
+    """Developer mode on its own, for the "Pop out" button. It follows the
+    app window that opened it, so it holds no data of its own."""
+    return render_template("devmode_window.html")
+
+
 def init_app(app):
     app.register_blueprint(bp)
+    app.add_url_rule("/dev/window", "devmode_window", window)
