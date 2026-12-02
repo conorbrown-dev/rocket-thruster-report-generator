@@ -10,6 +10,7 @@ from utils.db import (upsert_report, get_all_reports, get_dashboard_stats, get_r
                       get_report, get_report_image, get_report_excel, delete_report,
                       get_admin_emails, add_admin_email, remove_admin_email)
 from utils.sharepoint_storage import save_report_to_sharepoint, delete_report_from_sharepoint
+import devmode
 
 # Reference thrusters offered on the form -> (label printed on the report,
 # propellant). Keep in sync with the <select> in index.html. "OTHER" is for
@@ -23,6 +24,10 @@ _THRUSTERS = {
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB
+
+# Developer mode: a side pane that shows the app's own code and a diagram of
+# how it fits together (see devmode/). It serves source files only.
+devmode.init_app(app)
 
 # Built-in admin UPNs, taken from the comma-separated ADMIN_USERS environment
 # variable (e.g. "admin@example.com,lead@example.com"); these cannot be removed

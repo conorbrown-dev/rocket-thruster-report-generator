@@ -1,0 +1,10 @@
+{# Developer mode: adds the "Dev mode" button and the side pane (see devmode/__init__.py).
+   Included once at the end of each page's <body>. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='devmode/devmode.css') }}">
+<script>
+  window.DEVMODE = {
+    page: {{ (request.endpoint or '')|tojson }},
+    api: {{ (request.script_root ~ '/dev/api')|tojson }}
+  };
+</script>
+<script src="{{ url_for('static', filename='devmode/devmode.js') }}" defer></script>
