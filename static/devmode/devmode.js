@@ -112,8 +112,14 @@
     shown.forEach((ln, i) => {
       const n = (firstLine || 1) + i;
       const cls = (opts.hl && n >= opts.hl[0] && n <= opts.hl[1]) ? ' dm-hl' : '';
-      const mark = opts.markers && opts.markers[n]
-        ? `<button class="dm-mark" data-node="${esc(opts.markers[n].id)}" title="Show ${esc(opts.markers[n].title)} in the diagram">◆</button>` : '';
+      const here = opts.markers && opts.markers[n];
+      let mark = '';
+      if (here) {
+        // A row above the line, like an IDE's CodeLens: one button per diagram shape that starts here.
+        mark = `<button class="dm-mark" data-node="${esc(here[0].id)}" title="Show ${esc(here[0].title)} in the diagram">◆</button>`;
+        html += `<div class="dm-lens"><span></span><span class="dm-lens-items">` + here.map(m =>
+          `<button class="dm-lens-btn" data-node="${esc(m.id)}" title="Jump to this shape in the diagram">◆ ${esc(m.title)}<span class="dm-lens-go">Show in diagram →</span></button>`).join('') + `</span></div>`;
+      }
       html += `<div class="dm-ln${cls}" data-line="${n}"><span class="dm-gut">${mark}${n}</span><span class="dm-src">${ln || ' '}</span></div>`;
     });
     wrap.innerHTML = html;
@@ -293,8 +299,11 @@
     ]);
     if (n.file) {
       const where = n.start ? `${n.file} · lines ${n.start}–${n.end}` : n.file;
-      card.appendChild(el('button', { class: 'dm-file', title: 'Open in the code view', text: where,
-        onclick: ev => { ev.stopPropagation(); openFile(n.file, n.start ? [n.start, n.end] : null); } }));
+      const open = ev => { ev.stopPropagation(); openFile(n.file, n.start ? [n.start, n.end] : null, n.id); };
+      card.appendChild(el('div', { class: 'dm-filerow' }, [
+        el('button', { class: 'dm-viewcode', title: 'Open this code in the Files & code tab', onclick: open }, ['{ } View code']),
+        el('button', { class: 'dm-file', title: 'Open in the code view', text: where, onclick: open }),
+      ]));
     }
     if (n.explain) card.appendChild(el('p', { class: 'dm-explain', text: n.explain }));
     if (n.kind === 'table' && n.columns) {
@@ -310,7 +319,7 @@
     }
     card.appendChild(el('div', { class: 'dm-links' }));
     card.addEventListener('click', ev => {
-      if (ev.target.closest('.dm-chip, .dm-file, .dm-more')) return;
+      if (ev.target.closest('.dm-chip, .dm-file, .dm-viewcode, .dm-more')) return;
       if (S.dragged) return;
       select(n.id, { push: true, center: S.view.s < 0.5 });
     });
@@ -658,7 +667,7 @@
       codeTree.innerHTML = '';
       codeTree.appendChild(el('div', { class: 'dm-tree-root', text: t.name.toUpperCase() }));
       codeTree.appendChild(treeList(t.children, 0));
-      if (S.pendingOpen) { const p = S.pendingOpen; S.pendingOpen = null; openFile(p[0], p[1]); }
+      if (S.pendingOpen) { const p = S.pendingOpen; S.pendingOpen = null; openFile(p[0], p[1], p[2]); }
       else if (!S.file) openFile(store.get('file', 'app.py'));
     }).catch(err => { codeTree.innerHTML = ''; codeTree.appendChild(el('div', { class: 'dm-empty', text: 'Could not load files: ' + err.message })); });
   }
@@ -691,9 +700,9 @@
     return ul;
   }
 
-  function openFile(path, range) {
+  function openFile(path, range, fromId) {
     if (S.tab !== 'code') setTab('code');
-    if (!S.tree) { S.pendingOpen = [path, range]; return; }
+    if (!S.tree) { S.pendingOpen = [path, range, fromId]; return; }
     S.file = path; store.set('file', path);
     codeTree.querySelectorAll('.dm-file-row').forEach(r => r.classList.toggle('active', r.dataset.path === path));
     // open the folders above the file
@@ -709,6 +718,15 @@
         el('div', { class: 'dm-editor-meta', text: `${f.lang || 'binary'} · ${(f.size / 1024).toFixed(1)} KB` }),
       ]);
       codeView.appendChild(bar);
+      const from = fromId && S.byId[fromId];
+      if (from) {
+        // Came here from a diagram box: say which one, and offer the way back.
+        codeView.appendChild(el('div', { class: 'dm-from' }, [
+          el('span', { class: 'dm-from-text' }, ['Showing the code for ', el('strong', { text: from.title }),
+            from.start ? ` (lines ${from.start}–${from.end}, highlighted)` : '']),
+          el('button', { class: 'dm-from-back', 'data-node': from.id, title: 'Go back to this shape in the diagram' }, ['← Back to it in the diagram']),
+        ]));
+      }
       const body = el('div', { class: 'dm-editor-body' });
       codeView.appendChild(body);
       if (f.binary) {
@@ -718,7 +736,7 @@
         return;
       }
       const markers = {};
-      if (S.graph) S.graph.nodes.forEach(n => { if (n.file === path && n.start && n.kind !== 'table') markers[n.start] = markers[n.start] || n; });
+      if (S.graph) S.graph.nodes.forEach(n => { if (n.file === path && n.start && n.kind !== 'table') (markers[n.start] = markers[n.start] || []).push(n); });
       const cb = codeBlock(f.text, f.lang, 1, { hl: range, markers });
       cb.node.classList.add('dm-code-full');
       body.appendChild(cb.node);
@@ -726,11 +744,11 @@
         const line = body.querySelector(`.dm-ln[data-line="${range[0]}"]`);
         if (line) body.scrollTop = Math.max(0, line.offsetTop - 60);
       }
-      if (!S.graph) ensureGraph().then(() => { if (S.file === path) openFile(path, range); }).catch(() => {});
+      if (!S.graph) ensureGraph().then(() => { if (S.file === path) openFile(path, range, fromId); }).catch(() => {});
     }).catch(err => { codeView.innerHTML = ''; codeView.appendChild(el('div', { class: 'dm-empty', text: err.message })); });
   }
   function onMarkerClick(e) {
-    const b = e.target.closest('.dm-mark'); if (!b) return;
+    const b = e.target.closest('.dm-mark, .dm-lens-btn, .dm-from-back'); if (!b) return;
     const id = b.dataset.node;
     setTab('diagram');
     ensureGraph().then(() => { if (!canvas.querySelector('.dm-card')) renderDiagram(false); select(id, { push: true, center: true }); });
